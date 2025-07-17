@@ -1,0 +1,769 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>httpc: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">github.com/nxdir-s/httpc/client.go (61.4%)</option>
+				
+				<option value="file1">github.com/nxdir-s/httpc/retry.go (9.1%)</option>
+				
+				<option value="file2">github.com/nxdir-s/httpc/telemetry.go (50.0%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">not covered</span>
+				<span class="cov8">covered</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">package httpc
+
+import (
+        "bytes"
+        "context"
+        "crypto/tls"
+        "encoding/json"
+        "fmt"
+        "io"
+        "net"
+        "net/http"
+        "net/url"
+        "os"
+        "time"
+
+        "golang.org/x/oauth2"
+        "golang.org/x/oauth2/clientcredentials"
+)
+
+type ErrStatusCode struct {
+        code int
+        msg  *bytes.Buffer
+}
+
+func (e *ErrStatusCode) Error() string <span class="cov8" title="1">{
+        return "recieved bad status code: " + e.msg.String()
+}</span>
+
+type ErrInvalidResource struct {
+        err error
+}
+
+func (e *ErrInvalidResource) Error() string <span class="cov8" title="1">{
+        return "error parsing resource: " + e.err.Error()
+}</span>
+
+type ErrDecode struct {
+        err error
+}
+
+func (e *ErrDecode) Error() string <span class="cov8" title="1">{
+        return "failed to decode response body: " + e.err.Error()
+}</span>
+
+type ErrNewRequest struct {
+        err error
+}
+
+func (e *ErrNewRequest) Error() string <span class="cov8" title="1">{
+        return "error creating request: " + e.err.Error()
+}</span>
+
+type ErrRequest struct {
+        err error
+}
+
+func (e *ErrRequest) Error() string <span class="cov8" title="1">{
+        return "error making HTTP request: " + e.err.Error()
+}</span>
+
+type ErrCopy struct {
+        err error
+}
+
+func (e *ErrCopy) Error() string <span class="cov8" title="1">{
+        return "error copying request body: " + e.err.Error()
+}</span>
+
+const (
+        _ int64 = 1 &lt;&lt; (10 * iota)
+        Kib
+        Mib
+        Gib
+)
+
+const (
+        DefaultTimeout         int   = 10
+        DefaultMaxIdleConns    int   = 100
+        DefaultMaxConnsPerHost int   = 100
+        DefaultReadByteLimit   int64 = 15 * Mib
+)
+
+type ClientOpt func(c *Client)
+
+// WithCustomClient replaces the default http client with the supplied one
+func WithCustomClient(client *http.Client) ClientOpt <span class="cov8" title="1">{
+        return func(c *Client) </span><span class="cov8" title="1">{
+                c.http = client
+        }</span>
+}
+
+// WithDefaultHeaders adds default headers to the client
+func WithDefaultHeaders(headers map[string]string) ClientOpt <span class="cov8" title="1">{
+        return func(c *Client) </span><span class="cov8" title="1">{
+                c.headers = headers
+        }</span>
+}
+
+// WithCredentials sets up oauth2 and replaces the default http client
+func WithCredentials(ctx context.Context, id string, secret string, authUrl string, scopes ...string) ClientOpt <span class="cov0" title="0">{
+        return func(c *Client) </span><span class="cov0" title="0">{
+                credentials := &amp;clientcredentials.Config{
+                        ClientID:     id,
+                        ClientSecret: secret,
+                        TokenURL:     authUrl,
+                        Scopes:       make([]string, 0, len(scopes)),
+                }
+
+                credentials.Scopes = append(credentials.Scopes, scopes...)
+
+                c.http = credentials.Client(context.WithValue(ctx, oauth2.HTTPClient, c.http))
+        }</span>
+}
+
+type Config struct {
+        TlsConfig             *tls.Config
+        BaseUrl               string
+        OTelEnabled           bool
+        RetryEnabled          bool
+        Timeout               int
+        RetryLimit            int
+        MaxIdleConnections    int
+        MaxConnectionsPerHost int
+        ReadByteLimit         int64
+}
+
+type Client struct {
+        http    *http.Client
+        baseUrl *url.URL
+        headers map[string]string
+        limit   int64
+}
+
+// NewClient creates a new Client
+func NewClient(ctx context.Context, cfg *Config, opts ...ClientOpt) (*Client, error) <span class="cov8" title="1">{
+        baseUrl, err := url.ParseRequestURI(cfg.BaseUrl)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        <span class="cov8" title="1">var timeout int = DefaultTimeout * int(time.Second)
+        if cfg.Timeout != 0 </span><span class="cov0" title="0">{
+                timeout = cfg.Timeout
+        }</span>
+
+        <span class="cov8" title="1">var byteLimit int64 = DefaultReadByteLimit
+        if cfg.ReadByteLimit != 0 </span><span class="cov0" title="0">{
+                byteLimit = cfg.ReadByteLimit
+        }</span>
+
+        <span class="cov8" title="1">var maxIdleConns int = DefaultMaxIdleConns
+        if cfg.MaxIdleConnections != 0 </span><span class="cov0" title="0">{
+                maxIdleConns = cfg.MaxIdleConnections
+        }</span>
+
+        <span class="cov8" title="1">var maxConnsPerHost int = DefaultMaxConnsPerHost
+        if cfg.MaxConnectionsPerHost != 0 </span><span class="cov0" title="0">{
+                maxConnsPerHost = cfg.MaxConnectionsPerHost
+        }</span>
+
+        <span class="cov8" title="1">defaultTransport := &amp;http.Transport{
+                Dial: (&amp;net.Dialer{
+                        Timeout: time.Duration(timeout),
+                }).Dial,
+                TLSClientConfig:     cfg.TlsConfig,
+                MaxIdleConns:        maxIdleConns,
+                MaxConnsPerHost:     maxConnsPerHost,
+                MaxIdleConnsPerHost: maxConnsPerHost,
+                IdleConnTimeout:     time.Duration(timeout),
+                TLSHandshakeTimeout: time.Duration(timeout),
+        }
+
+        var transport http.RoundTripper = defaultTransport
+
+        if cfg.RetryEnabled </span><span class="cov8" title="1">{
+                transport = NewRetryTransport(defaultTransport, cfg.RetryLimit)
+        }</span>
+
+        <span class="cov8" title="1">if cfg.OTelEnabled </span><span class="cov8" title="1">{
+                transport = NewOTelTransport(transport)
+        }</span>
+
+        <span class="cov8" title="1">client := &amp;Client{
+                baseUrl: baseUrl,
+                http: &amp;http.Client{
+                        Timeout:   time.Duration(timeout),
+                        Transport: transport,
+                },
+                limit: byteLimit,
+        }
+
+        for _, opt := range opts </span><span class="cov8" title="1">{
+                opt(client)
+        }</span>
+
+        <span class="cov8" title="1">return client, nil</span>
+}
+
+// Send makes a request to the supplied endpoint and returns the response. If a struct pointer is supplied, the response body will be decoded into it
+func (c *Client) Send(ctx context.Context, method string, resource string, body io.Reader, headers map[string]string, decoded interface{}) (*http.Response, error) <span class="cov8" title="1">{
+        pathUrl, err := url.ParseRequestURI(resource)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrInvalidResource{err}
+        }</span>
+
+        <span class="cov8" title="1">fullUrl := c.baseUrl.ResolveReference(pathUrl)
+
+        req, err := http.NewRequestWithContext(ctx, method, fullUrl.String(), body)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrNewRequest{err}
+        }</span>
+
+        <span class="cov8" title="1">for key, val := range c.headers </span><span class="cov8" title="1">{
+                req.Header.Set(key, val)
+        }</span>
+
+        <span class="cov8" title="1">for key, val := range headers </span><span class="cov0" title="0">{
+                req.Header.Set(key, val)
+        }</span>
+
+        <span class="cov8" title="1">resp, err := c.http.Do(req)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrRequest{err}
+        }</span>
+
+        <span class="cov8" title="1">if decoded != nil </span><span class="cov8" title="1">{
+                if err := json.NewDecoder(io.LimitReader(resp.Body, c.limit)).Decode(decoded); err != nil </span><span class="cov0" title="0">{
+                        resp.Body.Close()
+                        return nil, &amp;ErrDecode{err}
+                }</span>
+        }
+
+        <span class="cov8" title="1">return resp, nil</span>
+}
+
+// Get makes a GET request to the supplied endpoint and returns the response. If a struct pointer is supplied, the response body will be decoded into it
+func (c *Client) Get(ctx context.Context, resource string, headers map[string]string, decoded interface{}) (*http.Response, error) <span class="cov8" title="1">{
+        pathUrl, err := url.ParseRequestURI(resource)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrInvalidResource{err}
+        }</span>
+
+        <span class="cov8" title="1">fullUrl := c.baseUrl.ResolveReference(pathUrl)
+
+        req, err := http.NewRequestWithContext(ctx, http.MethodGet, fullUrl.String(), nil)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrNewRequest{err}
+        }</span>
+
+        <span class="cov8" title="1">for key, val := range c.headers </span><span class="cov8" title="1">{
+                req.Header.Set(key, val)
+        }</span>
+
+        <span class="cov8" title="1">for key, val := range headers </span><span class="cov0" title="0">{
+                req.Header.Set(key, val)
+        }</span>
+
+        <span class="cov8" title="1">resp, err := c.http.Do(req)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrRequest{err}
+        }</span>
+
+        <span class="cov8" title="1">if resp.StatusCode/10 != 20 </span><span class="cov0" title="0">{
+                defer resp.Body.Close()
+                errBody := &amp;bytes.Buffer{}
+
+                if _, err := io.Copy(errBody, io.LimitReader(resp.Body, c.limit)); err != nil </span><span class="cov0" title="0">{
+                        return nil, &amp;ErrCopy{err}
+                }</span>
+
+                <span class="cov0" title="0">return nil, &amp;ErrStatusCode{resp.StatusCode, errBody}</span>
+        }
+
+        <span class="cov8" title="1">if decoded != nil </span><span class="cov0" title="0">{
+                if err := json.NewDecoder(io.LimitReader(resp.Body, c.limit)).Decode(decoded); err != nil </span><span class="cov0" title="0">{
+                        resp.Body.Close()
+                        return nil, &amp;ErrDecode{err}
+                }</span>
+        }
+
+        <span class="cov8" title="1">return resp, nil</span>
+}
+
+// Post makes a POST request to the supplied endpoint and returns the response. If a struct pointer is supplied, the response body will be decoded into it
+func (c *Client) Post(ctx context.Context, resource string, body io.Reader, headers map[string]string, decoded interface{}) (*http.Response, error) <span class="cov8" title="1">{
+        pathUrl, err := url.ParseRequestURI(resource)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrInvalidResource{err}
+        }</span>
+
+        <span class="cov8" title="1">fullUrl := c.baseUrl.ResolveReference(pathUrl)
+
+        req, err := http.NewRequestWithContext(ctx, http.MethodPost, fullUrl.String(), body)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrNewRequest{err}
+        }</span>
+
+        <span class="cov8" title="1">for key, val := range c.headers </span><span class="cov8" title="1">{
+                req.Header.Set(key, val)
+        }</span>
+
+        <span class="cov8" title="1">for key, val := range headers </span><span class="cov0" title="0">{
+                req.Header.Set(key, val)
+        }</span>
+
+        <span class="cov8" title="1">resp, err := c.http.Do(req)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrRequest{err}
+        }</span>
+
+        <span class="cov8" title="1">if resp.StatusCode/10 != 20 </span><span class="cov0" title="0">{
+                defer resp.Body.Close()
+                errBody := &amp;bytes.Buffer{}
+
+                if _, err := io.Copy(errBody, io.LimitReader(resp.Body, c.limit)); err != nil </span><span class="cov0" title="0">{
+                        return nil, &amp;ErrCopy{err}
+                }</span>
+
+                <span class="cov0" title="0">return nil, &amp;ErrStatusCode{resp.StatusCode, errBody}</span>
+        }
+
+        <span class="cov8" title="1">if decoded != nil </span><span class="cov8" title="1">{
+                if err := json.NewDecoder(io.LimitReader(resp.Body, c.limit)).Decode(decoded); err != nil </span><span class="cov0" title="0">{
+                        resp.Body.Close()
+                        return nil, &amp;ErrDecode{err}
+                }</span>
+        }
+
+        <span class="cov8" title="1">return resp, nil</span>
+}
+
+// Put makes a PUT request to the supplied endpoint and returns the response. If a struct pointer is supplied, the response body will be decoded into it
+func (c *Client) Put(ctx context.Context, resource string, body io.Reader, headers map[string]string, decoded interface{}) (*http.Response, error) <span class="cov8" title="1">{
+        pathUrl, err := url.ParseRequestURI(resource)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrInvalidResource{err}
+        }</span>
+
+        <span class="cov8" title="1">fullUrl := c.baseUrl.ResolveReference(pathUrl)
+
+        req, err := http.NewRequestWithContext(ctx, http.MethodPut, fullUrl.String(), body)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrNewRequest{err}
+        }</span>
+
+        <span class="cov8" title="1">for key, val := range c.headers </span><span class="cov8" title="1">{
+                req.Header.Set(key, val)
+        }</span>
+
+        <span class="cov8" title="1">for key, val := range headers </span><span class="cov0" title="0">{
+                req.Header.Set(key, val)
+        }</span>
+
+        <span class="cov8" title="1">resp, err := c.http.Do(req)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrRequest{err}
+        }</span>
+
+        <span class="cov8" title="1">if resp.StatusCode/10 != 20 </span><span class="cov0" title="0">{
+                defer resp.Body.Close()
+                errBody := &amp;bytes.Buffer{}
+
+                if _, err := io.Copy(errBody, io.LimitReader(resp.Body, c.limit)); err != nil </span><span class="cov0" title="0">{
+                        return nil, &amp;ErrCopy{err}
+                }</span>
+
+                <span class="cov0" title="0">return nil, &amp;ErrStatusCode{resp.StatusCode, errBody}</span>
+        }
+
+        <span class="cov8" title="1">if decoded != nil </span><span class="cov8" title="1">{
+                if err := json.NewDecoder(io.LimitReader(resp.Body, c.limit)).Decode(decoded); err != nil </span><span class="cov0" title="0">{
+                        resp.Body.Close()
+                        return nil, &amp;ErrDecode{err}
+                }</span>
+        }
+
+        <span class="cov8" title="1">return resp, nil</span>
+}
+
+// Delete makes a DELETE request to the supplied endpoint and returns the response. If a struct pointer is supplied, the response body will be decoded into it
+func (c *Client) Delete(ctx context.Context, resource string, body io.Reader, headers map[string]string, decoded interface{}) (*http.Response, error) <span class="cov8" title="1">{
+        pathUrl, err := url.ParseRequestURI(resource)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrInvalidResource{err}
+        }</span>
+
+        <span class="cov8" title="1">fullUrl := c.baseUrl.ResolveReference(pathUrl)
+
+        req, err := http.NewRequestWithContext(ctx, http.MethodDelete, fullUrl.String(), body)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        <span class="cov8" title="1">for key, val := range c.headers </span><span class="cov8" title="1">{
+                req.Header.Set(key, val)
+        }</span>
+
+        <span class="cov8" title="1">for key, val := range headers </span><span class="cov0" title="0">{
+                req.Header.Set(key, val)
+        }</span>
+
+        <span class="cov8" title="1">resp, err := c.http.Do(req)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrRequest{err}
+        }</span>
+
+        <span class="cov8" title="1">if resp.StatusCode/10 != 20 </span><span class="cov0" title="0">{
+                defer resp.Body.Close()
+                errBody := &amp;bytes.Buffer{}
+
+                if _, err := io.Copy(errBody, io.LimitReader(resp.Body, c.limit)); err != nil </span><span class="cov0" title="0">{
+                        return nil, &amp;ErrCopy{err}
+                }</span>
+
+                <span class="cov0" title="0">return nil, &amp;ErrStatusCode{resp.StatusCode, errBody}</span>
+        }
+
+        <span class="cov8" title="1">if decoded != nil </span><span class="cov8" title="1">{
+                if err := json.NewDecoder(io.LimitReader(resp.Body, c.limit)).Decode(decoded); err != nil </span><span class="cov0" title="0">{
+                        resp.Body.Close()
+                        return nil, &amp;ErrDecode{err}
+                }</span>
+        }
+
+        <span class="cov8" title="1">return resp, nil</span>
+}
+
+// Patch makes a PATCH request to the supplied endpoint and returns the response. If a struct pointer is supplied, the response body will be decoded into it
+func (c *Client) Patch(ctx context.Context, resource string, body io.Reader, headers map[string]string, decoded interface{}) (*http.Response, error) <span class="cov8" title="1">{
+        pathUrl, err := url.ParseRequestURI(resource)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrInvalidResource{err}
+        }</span>
+
+        <span class="cov8" title="1">fullUrl := c.baseUrl.ResolveReference(pathUrl)
+
+        req, err := http.NewRequestWithContext(ctx, http.MethodPatch, fullUrl.String(), body)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        <span class="cov8" title="1">for key, val := range c.headers </span><span class="cov8" title="1">{
+                req.Header.Set(key, val)
+        }</span>
+
+        <span class="cov8" title="1">for key, val := range headers </span><span class="cov0" title="0">{
+                req.Header.Set(key, val)
+        }</span>
+
+        <span class="cov8" title="1">resp, err := c.http.Do(req)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrRequest{err}
+        }</span>
+
+        <span class="cov8" title="1">if resp.StatusCode/10 != 20 </span><span class="cov0" title="0">{
+                defer resp.Body.Close()
+                errBody := &amp;bytes.Buffer{}
+
+                if _, err := io.Copy(errBody, io.LimitReader(resp.Body, c.limit)); err != nil </span><span class="cov0" title="0">{
+                        return nil, &amp;ErrCopy{err}
+                }</span>
+
+                <span class="cov0" title="0">return nil, &amp;ErrStatusCode{resp.StatusCode, errBody}</span>
+        }
+
+        <span class="cov8" title="1">if decoded != nil </span><span class="cov8" title="1">{
+                if err := json.NewDecoder(io.LimitReader(resp.Body, c.limit)).Decode(decoded); err != nil </span><span class="cov0" title="0">{
+                        resp.Body.Close()
+                        return nil, &amp;ErrDecode{err}
+                }</span>
+        }
+
+        <span class="cov8" title="1">return resp, nil</span>
+}
+
+// Stream makes a request to the supplied endpoint and pipes the response body to the returned io.Reader
+func (c *Client) Stream(ctx context.Context, method string, resource string, body io.Reader, headers map[string]string) (io.Reader, error) <span class="cov8" title="1">{
+        pathUrl, err := url.ParseRequestURI(resource)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrInvalidResource{err}
+        }</span>
+
+        <span class="cov8" title="1">fullUrl := c.baseUrl.ResolveReference(pathUrl)
+
+        req, err := http.NewRequestWithContext(ctx, method, fullUrl.String(), body)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        <span class="cov8" title="1">for key, val := range c.headers </span><span class="cov8" title="1">{
+                req.Header.Set(key, val)
+        }</span>
+
+        <span class="cov8" title="1">for key, val := range headers </span><span class="cov0" title="0">{
+                req.Header.Set(key, val)
+        }</span>
+
+        <span class="cov8" title="1">resp, err := c.http.Do(req)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, &amp;ErrRequest{err}
+        }</span>
+
+        <span class="cov8" title="1">if resp.StatusCode/10 != 20 </span><span class="cov0" title="0">{
+                defer resp.Body.Close()
+                errBody := &amp;bytes.Buffer{}
+
+                if _, err := io.Copy(errBody, io.LimitReader(resp.Body, c.limit)); err != nil </span><span class="cov0" title="0">{
+                        return nil, &amp;ErrCopy{err}
+                }</span>
+
+                <span class="cov0" title="0">return nil, &amp;ErrStatusCode{resp.StatusCode, errBody}</span>
+        }
+
+        <span class="cov8" title="1">pr, pw := io.Pipe()
+
+        go func() </span><span class="cov8" title="1">{
+                defer resp.Body.Close()
+                defer pw.Close()
+
+                if _, err := io.Copy(pw, resp.Body); err != nil </span><span class="cov0" title="0">{
+                        fmt.Fprintf(os.Stdout, "failed to copy response body: %s\n", err.Error())
+                }</span>
+        }()
+
+        <span class="cov8" title="1">return pr, nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">package httpc
+
+import (
+        "bytes"
+        "io"
+        "math"
+        "net/http"
+        "time"
+)
+
+const (
+        DefaultRetryLimit int = 3
+)
+
+type ErrRetryCopy struct {
+        err error
+}
+
+func (e *ErrRetryCopy) Error() string <span class="cov0" title="0">{
+        return "error copying request body for retry: " + e.err.Error()
+}</span>
+
+type RetryTransport struct {
+        transport http.RoundTripper
+        retryMax  int
+}
+
+// NewRetryTransport wraps the supplied http transport with a retryable implementation
+func NewRetryTransport(transport *http.Transport, limit int) *RetryTransport <span class="cov8" title="1">{
+        var retryLimit int = DefaultRetryLimit
+        if limit != 0 </span><span class="cov0" title="0">{
+                retryLimit = limit
+        }</span>
+
+        <span class="cov8" title="1">return &amp;RetryTransport{
+                transport: transport,
+                retryMax:  retryLimit,
+        }</span>
+}
+
+// RoundTrip implements the http.RoundTripper interface with retries
+func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) <span class="cov0" title="0">{
+        var bodyBytes []byte
+        var err error
+
+        if req.Body != nil </span><span class="cov0" title="0">{
+                bodyBytes, err := io.ReadAll(req.Body)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, &amp;ErrRetryCopy{err}
+                }</span>
+
+                <span class="cov0" title="0">req.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))</span>
+        }
+
+        <span class="cov0" title="0">resp, err := t.transport.RoundTrip(req)
+
+        retries := 0
+        for shouldRetry(resp, err) &amp;&amp; retries &lt; t.retryMax </span><span class="cov0" title="0">{
+                time.Sleep(backoff(retries))
+
+                // drain response body to reuse connection
+                if resp.Body != nil </span><span class="cov0" title="0">{
+                        drainBody(resp.Body)
+                }</span>
+
+                <span class="cov0" title="0">if req.Body != nil </span><span class="cov0" title="0">{
+                        req.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
+                }</span>
+
+                <span class="cov0" title="0">resp, err = t.transport.RoundTrip(req)
+
+                retries++</span>
+        }
+
+        <span class="cov0" title="0">return resp, err</span>
+}
+
+func drainBody(body io.ReadCloser) error <span class="cov0" title="0">{
+        defer body.Close()
+
+        if _, err := io.ReadAll(body); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        <span class="cov0" title="0">return nil</span>
+}
+
+// shouldRetry checks for errors and non 2XX status codes to determine whether to retry
+func shouldRetry(resp *http.Response, err error) bool <span class="cov0" title="0">{
+        if err != nil </span><span class="cov0" title="0">{
+                return true
+        }</span>
+
+        <span class="cov0" title="0">if resp.StatusCode/10 != 20 </span><span class="cov0" title="0">{
+                return true
+        }</span>
+
+        <span class="cov0" title="0">return false</span>
+}
+
+// backoff doubles the delay
+func backoff(retries int) time.Duration <span class="cov0" title="0">{
+        return time.Duration(math.Pow(2, float64(retries))) * time.Second
+}</span>
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">package httpc
+
+import (
+        "context"
+        "net/http"
+        "net/http/httptrace"
+
+        "go.opentelemetry.io/contrib/instrumentation/net/http/httptrace/otelhttptrace"
+        "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+        "go.opentelemetry.io/otel"
+)
+
+// NewOTelTransport wraps the supplied round tripper with otel instrumentation
+func NewOTelTransport(transport http.RoundTripper) http.RoundTripper <span class="cov8" title="1">{
+        return otelhttp.NewTransport(
+                transport,
+                otelhttp.WithTracerProvider(otel.GetTracerProvider()),
+                otelhttp.WithMeterProvider(otel.GetMeterProvider()),
+                otelhttp.WithClientTrace(
+                        func(ctx context.Context) *httptrace.ClientTrace </span><span class="cov0" title="0">{
+                                return otelhttptrace.NewClientTrace(ctx,
+                                        otelhttptrace.WithoutSubSpans(),
+                                        otelhttptrace.WithTracerProvider(otel.GetTracerProvider()),
+                                )
+                        }</span>,
+                ),
+        )
+}
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>
